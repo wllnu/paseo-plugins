@@ -1,6 +1,6 @@
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import { countActivity } from "../shared/stats.ts";
-import { UNACCOUNTED, buildTrends, turnCosts } from "../shared/trends.ts";
+import { UNACCOUNTED, UNMEASURED_FIXED, buildTrends, turnCosts } from "../shared/trends.ts";
 import { parseRecords } from "./stats.ts";
 
 function equal(actual: unknown, expected: unknown, label: string) {
@@ -95,7 +95,7 @@ const days = buildTrends(trendRecords, { category: null, measure: "share", axis:
 equal(days.category, "reads", "file reads is the default category");
 equal(
   days.categories,
-  [UNACCOUNTED, "reads", "shell", "System prompt"],
+  [UNMEASURED_FIXED, "reads", "shell", "System prompt"],
   "categories largest first",
 );
 equal(days.buckets.length, 3, "empty days in between still get a bucket");
@@ -109,7 +109,7 @@ equal(
 );
 equal(
   days.summary,
-  { sessions: 3, turns: 4, since: "2026-10-14T10:00:00.000Z", costUsd: 0 },
+  { sessions: 3, turns: 4, since: "2026-10-14T10:00:00.000Z", costUsd: 0, unmeasuredTurns: 0 },
   "summary",
 );
 equal(days.costs, [], "models without reported cost get no cost series");
@@ -118,7 +118,7 @@ equal(
   {
     models: ["opus", "haiku"],
     rows: [
-      { category: UNACCOUNTED, values: [0.6, 0] },
+      { category: UNMEASURED_FIXED, values: [0.6, 0] },
       { category: "reads", values: [0.4, 0.2] },
       { category: "shell", values: [0, 0.6] },
       { category: "System prompt", values: [0, 0.2] },
@@ -194,11 +194,44 @@ const splitTrends = buildTrends(split, { category: "reads", measure: "cost", axi
 equal(
   splitTrends.makeup.rows.map((row) => [row.category, row.values[0]]),
   [
-    [UNACCOUNTED, 1],
+    [UNMEASURED_FIXED, 1],
     ["reads", 0.5],
     ["shell", 0.5],
   ],
   "cost splits by each category's share of the context and adds up to the turn",
 );
 equal(splitTrends.series[0].total, 0.5, "cost series charges the category its part");
+// Agent u's second turn was saved without a timeline; it costs but adds nothing to the make-up.
+const gaps = buildTrends(
+  parseRecords(
+    [
+      record("u", "w", null, {
+        model: "opus",
+        categories: { reads: 40 },
+        fixed: { "System prompt": 10 },
+        usage: { contextWindowUsedTokens: 100, totalCostUsd: 1 },
+      }),
+      record("u", "w", null, {
+        model: "opus",
+        at: "2026-10-15T10:00:00.000Z",
+        fixed: { "System prompt": 10 },
+        usage: { contextWindowUsedTokens: 200, totalCostUsd: 3 },
+      }),
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n"),
+  ),
+  { category: "reads", measure: "share", axis: "day" },
+);
+equal(
+  gaps.makeup.rows.map((row) => [row.category, row.values[0]]),
+  [
+    [UNACCOUNTED, 0.5],
+    ["reads", 0.4],
+    ["System prompt", 0.1],
+  ],
+  "turns without a timeline are left out of the make-up",
+);
+equal([gaps.summary.unmeasuredTurns, gaps.summary.costUsd], [1, 3], "but still count and cost");
+equal(gaps.series[0].points, [{ value: 0.4, count: 1 }, null], "and leave their day empty");
 console.log("stats checks passed");

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHookContext, PluginLifecycleEvents } from "@getpaseo/plugin/server";
-import { estimateContext } from "../shared/estimate.ts";
+import { TIMELINE_LIMIT, estimateContext } from "../shared/estimate.ts";
 import { type TurnRecord, countActivity, turnRecord } from "../shared/stats.ts";
 import { buildTrends, type contextTrends } from "../shared/trends.ts";
 import { measureFixedParts } from "./fixed.ts";
@@ -16,7 +16,13 @@ export async function recordTurn(
 ) {
   const handle = paseo.agents.ref(agent.id);
   await handle.refresh();
-  const estimate = estimateContext(timeline);
+  // The hook's timeline holds at most the turn that just ended, and from 2026-10-25 on it arrived
+  // empty for every provider, so read the session's timeline the way the panel does.
+  const page = await handle.timeline
+    .refetch({ direction: "tail", limit: TIMELINE_LIMIT, projection: "projected" })
+    .catch(() => null);
+  const items = page ? page.entries.map((entry) => entry.item) : timeline;
+  const estimate = estimateContext(items);
   const fixed = await measureFixedParts(handle.runtimeInfo);
   const record: TurnRecord = {
     at: new Date().toISOString(),
@@ -29,7 +35,7 @@ export async function recordTurn(
     model: handle.runtimeInfo?.model ?? handle.current()?.model ?? null,
     turnId,
     outcome: outcome.kind,
-    ...countActivity(timeline),
+    ...countActivity(items),
     usage: handle.lastUsage,
     categories: Object.fromEntries(estimate.categories.map((c) => [c.category, c.tokens])),
     fixed: Object.fromEntries(fixed.map((part) => [part.label, part.tokens])),

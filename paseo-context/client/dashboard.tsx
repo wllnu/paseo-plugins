@@ -4,7 +4,13 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { CATEGORY_LABELS, type Category, formatShare, formatTokens } from "../shared/estimate";
-import { type Trends, type TrendsInput, UNACCOUNTED, contextTrends } from "../shared/trends";
+import {
+  type Trends,
+  type TrendsInput,
+  UNACCOUNTED,
+  UNMEASURED_FIXED,
+  contextTrends,
+} from "../shared/trends";
 import { categoryColor } from "./colors";
 import { makeStyles } from "./context";
 
@@ -74,6 +80,7 @@ function formatCost(usd: number) {
 
 function categoryLabel(key: string) {
   if (key === UNACCOUNTED) return "Not accounted for";
+  if (key === UNMEASURED_FIXED) return "System prompt, tools and memory";
   return CATEGORY_LABELS[key as Category] ?? key;
 }
 
@@ -337,6 +344,9 @@ export function Dashboard({ theme, layout }: PluginScreenProps) {
               ? "Average cost per session charged to each category."
               : "Average per session at its latest turn."}{" "}
             Tap a category to chart it below.
+            {summary.unmeasuredTurns > 0
+              ? ` ${summary.unmeasuredTurns} of ${summary.turns} turns were saved without their timeline, so they are left out here but still count toward cost.`
+              : ""}
           </Text>
           <MakeupTable
             makeup={makeup}

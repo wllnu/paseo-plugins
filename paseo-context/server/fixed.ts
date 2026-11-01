@@ -26,6 +26,7 @@ const TITLES: Record<string, string> = {
 const SYSTEM_PROMPT = "System prompt";
 const TOOLS = "Built-in tools";
 const OTHER = "Environment and reminders";
+const HIDDEN_REASONING = "Hidden reasoning";
 
 // lazy: each item's text is cut to this many characters to keep the RPC reply small.
 // Upgrade path: a second RPC that returns one item's full text on demand.
@@ -63,17 +64,37 @@ async function findTranscript(sessionId: string) {
 // lazy: reads Claude Code's private transcript format, which can change between releases;
 // unknown shapes are skipped, so a format change shrinks the split instead of failing.
 // Upgrade path: a Paseo or provider API that reports the context breakdown.
-export async function measureTranscript(file: string) {
+/** `until` (epoch ms) leaves out everything the transcript recorded later. */
+export async function measureTranscript(file: string, until?: number) {
   const parts = new Map<string, ContextItem[]>();
   const add = (label: string, ...items: ContextItem[]) =>
     parts.set(label, [...(parts.get(label) ?? []), ...items]);
 
+  // Output tokens and visible characters per API message; a message spans one line per block.
+  const outputs = new Map<string, { tokens: number; visible: number }>();
+
   for await (const line of createInterface({ input: createReadStream(file) })) {
-    if (!line.includes('"type":"attachment"')) continue;
+    if (
+      !line.includes('"type":"attachment"') &&
+      !line.includes('"type":"assistant"') &&
+      !line.includes('"compact_boundary"')
+    ) {
+      continue;
+    }
     let entry;
     try {
       entry = JSON.parse(line);
     } catch {
+      continue;
+    }
+    if (until != null && Date.parse(entry?.timestamp) > until) continue;
+    if (entry?.type === "system" && entry.subtype === "compact_boundary") {
+      outputs.clear();
+      continue;
+    }
+    if (entry?.type === "assistant") {
+      // Subagent turns run in their own context.
+      if (!entry.isSidechain) countOutput(outputs, entry.message);
       continue;
     }
     const attachment = entry?.attachment;
@@ -125,6 +146,9 @@ export async function measureTranscript(file: string) {
     }
   }
 
+  const hidden = hiddenReasoning(outputs);
+  if (hidden) add(HIDDEN_REASONING, hidden);
+
   return [...parts]
     .map(([label, items]) => ({
       label,
@@ -134,15 +158,55 @@ export async function measureTranscript(file: string) {
     .filter((part) => part.tokens > 0);
 }
 
+function countOutput(
+  outputs: Map<string, { tokens: number; visible: number }>,
+  message: { id?: unknown; usage?: { output_tokens?: unknown }; content?: unknown } | undefined,
+) {
+  if (typeof message?.id !== "string") return;
+  const counts = outputs.get(message.id) ?? { tokens: 0, visible: 0 };
+  const tokens = message.usage?.output_tokens;
+  // Every line of a message repeats its usage; the largest is the final count.
+  if (typeof tokens === "number") counts.tokens = Math.max(counts.tokens, tokens);
+  for (const block of Array.isArray(message.content) ? message.content : []) {
+    if (block?.type === "thinking") counts.visible += text(block.thinking).length;
+    else if (block?.type === "text") counts.visible += text(block.text).length;
+    else if (block?.type === "tool_use") counts.visible += JSON.stringify(block.input ?? null).length;
+  }
+  outputs.set(message.id, counts);
+}
+
+// lazy: assumes earlier turns' thinking stays in the context, as it does for the models that keep
+// thinking blocks, and that the 4-characters-per-token estimate holds for the visible part.
+// Upgrade path: subtract the visible part with the provider's tokenizer.
+/**
+ * The reasoning the timeline only shows in summary: Claude reports every output token, and the
+ * replies, thinking summaries and tool inputs the timeline already counts explain only part of it.
+ */
+function hiddenReasoning(outputs: Map<string, { tokens: number; visible: number }>) {
+  let output = 0;
+  let hidden = 0;
+  for (const { tokens, visible } of outputs.values()) {
+    output += tokens;
+    hidden += Math.max(0, tokens - estimateTokens(visible));
+  }
+  if (hidden === 0) return null;
+  return {
+    title: "Thinking the agent did not show",
+    text: `Claude reported ${output} output tokens since the last compaction. The replies, thinking summaries and tool inputs in the timeline explain about ${output - hidden} of them; the other ${hidden} are reasoning the timeline shows only in summary.`,
+    tokens: hidden,
+  };
+}
+
 /** Fixed context parts read from the Claude transcript; empty for other providers. */
 export async function measureFixedParts(
   runtimeInfo: { provider: string; sessionId: string | null } | null,
+  until?: number,
 ) {
   const sessionId = runtimeInfo?.sessionId;
   // The session ID becomes a file name, so accept only the characters Claude Code uses.
   if (runtimeInfo?.provider !== "claude" || !sessionId || !/^[\w-]+$/.test(sessionId)) return [];
   const file = await findTranscript(sessionId);
-  return file ? await measureTranscript(file) : [];
+  return file ? await measureTranscript(file, until) : [];
 }
 
 export async function measureFixedContext(

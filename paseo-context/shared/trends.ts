@@ -22,6 +22,8 @@ export const contextTrends = defineRpc({
       turns: z.number(),
       since: z.string().nullable(),
       costUsd: z.number(),
+      /** Turns saved without a timeline; they count toward cost but not the make-up. */
+      unmeasuredTurns: z.number(),
     }),
     /** Average per session (latest turn) for every category and model, in the chosen measure. */
     makeup: z.object({
@@ -70,13 +72,25 @@ function sum(values: Record<string, number>) {
 
 /** What the provider counted that no category explains, such as a compaction summary. */
 export const UNACCOUNTED = "unaccounted";
+/** The same remainder for agents whose system prompt, tools and memory are not measured. */
+export const UNMEASURED_FIXED = "unmeasured-fixed";
 
 function measured(record: TurnRecord) {
   return sum(record.categories) + sum(record.fixed);
 }
 
+function restKey(record: TurnRecord) {
+  return Object.keys(record.fixed).length ? UNACCOUNTED : UNMEASURED_FIXED;
+}
+
+/** Turns saved while the hook passed an empty timeline have nothing to break down. */
+function hasTimeline(record: TurnRecord) {
+  return Object.keys(record.categories).length > 0;
+}
+
 function tokensOf(record: TurnRecord, category: string) {
-  if (category === UNACCOUNTED) {
+  if (category === UNACCOUNTED || category === UNMEASURED_FIXED) {
+    if (category !== restKey(record)) return 0;
     const used = record.usage?.contextWindowUsedTokens;
     return used == null ? 0 : Math.max(0, used - measured(record));
   }
@@ -147,13 +161,14 @@ function lastPerSession(records: readonly TurnRecord[]) {
 }
 
 export function buildTrends(records: readonly TurnRecord[], input: TrendsInput): Trends {
-  const sessions = lastPerSession(records);
+  const withTimeline = records.filter(hasTimeline);
+  const sessions = lastPerSession(withTimeline);
   const totals = new Map<string, number>();
   for (const record of sessions) {
     for (const [key, tokens] of [
       ...Object.entries(record.categories),
       ...Object.entries(record.fixed),
-      [UNACCOUNTED, tokensOf(record, UNACCOUNTED)] as const,
+      [restKey(record), tokensOf(record, restKey(record))] as const,
     ]) {
       if (tokens > 0) totals.set(key, (totals.get(key) ?? 0) + tokens);
     }
@@ -169,6 +184,7 @@ export function buildTrends(records: readonly TurnRecord[], input: TrendsInput):
   const allocated = (i: number, key: string) => (costs[i] ?? 0) * costShare(records[i], key);
   const indicesByAgent = new Map<string, number[]>();
   records.forEach((record, i) => {
+    if (!hasTimeline(record)) return;
     indicesByAgent.set(record.agentId, [...(indicesByAgent.get(record.agentId) ?? []), i]);
   });
   /** One session's figure: its latest share or tokens, or everything it spent. */
@@ -178,10 +194,11 @@ export function buildTrends(records: readonly TurnRecord[], input: TrendsInput):
     return (indicesByAgent.get(record.agentId) ?? []).reduce((t, i) => t + allocated(i, key), 0);
   };
   const summary = {
-    sessions: sessions.length,
+    sessions: new Set(records.map((record) => record.agentId)).size,
     turns: records.length,
     since: records[0]?.at ?? null,
     costUsd: costs.reduce<number>((total, cost) => total + (cost ?? 0), 0),
+    unmeasuredTurns: records.length - withTimeline.length,
   };
   const sessionsByModel = new Map<string, TurnRecord[]>();
   for (const record of sessions) {
@@ -259,11 +276,11 @@ export function buildTrends(records: readonly TurnRecord[], input: TrendsInput):
   let units: { record: TurnRecord; value: number }[] = [];
   if (category && input.measure === "cost") {
     units = records.flatMap((record, i) =>
-      costs[i] == null ? [] : [{ record, value: allocated(i, category) }],
+      costs[i] == null || !hasTimeline(record) ? [] : [{ record, value: allocated(i, category) }],
     );
   } else if (category) {
     const pick = input.measure === "share" ? share : tokensOf;
-    units = (input.axis === "turn" ? records : sessions).map((record) => ({
+    units = (input.axis === "turn" ? withTimeline : sessions).map((record) => ({
       record,
       value: pick(record, category),
     }));

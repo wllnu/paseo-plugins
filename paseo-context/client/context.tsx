@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import {
   CATEGORY_LABELS,
   type ContextItem,
+  TIMELINE_LIMIT,
   allocateCells,
   estimateContext,
   estimateTokens,
@@ -23,7 +24,6 @@ export type Styles = ReturnType<typeof makeStyles>;
 // Paseo records the delegating agent in this label (PARENT_AGENT_ID_LABEL in @getpaseo/protocol).
 const PARENT_LABEL = "paseo.parent-agent-id";
 const POLL_MS = 3000;
-const TIMELINE_LIMIT = 500;
 const GRID_CELLS = 100;
 const MAX_ITEMS = 30;
 const MAX_TEXT_LINES = 200;

@@ -23,6 +23,7 @@ const CATEGORY_COLORS: Record<string, [slot: number, opacity: number]> = {
   [CATEGORY_LABELS.user]: [GREEN, 1],
   [CATEGORY_LABELS.assistant]: [GREEN, 0.6],
   [CATEGORY_LABELS.reasoning]: [GREEN, 0.35],
+  "Hidden reasoning": [GREEN, 0.2],
   // Labels from server/fixed.ts, plus the panel's stand-in when the split is unavailable.
   "System prompt": [VIOLET, 1],
   "System prompt, tools and memory": [VIOLET, 1],

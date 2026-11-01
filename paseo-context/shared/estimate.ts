@@ -25,6 +25,9 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   tools: "Other tools",
 };
 
+/** How many of the latest timeline items get measured. */
+export const TIMELINE_LIMIT = 500;
+
 /** One thing in the context: a message, a tool call, a prompt section, a file. */
 export interface ContextItem {
   title: string;
