@@ -1,11 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginHostProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon, TextInput } from "@getpaseo/plugin/client/react-native";
 import { memo, useMemo } from "react";
 import { Pressable, Text, View, type StyleProp, type TextStyle } from "react-native";
 import type { Severity } from "../shared/contracts";
 import type { FindingStatus } from "../shared/findings";
 import { splitReferences } from "../shared/references";
+import { setComment, useComments } from "./selection";
 
 export type Platform = PluginHostProps["layout"]["platform"];
 
@@ -71,6 +72,36 @@ export function Checkbox({
         color={checked ? theme.colors.accent : theme.colors.foregroundMuted}
       />
     </Pressable>
+  );
+}
+
+/** The user's comment on a ticked finding, e.g. how to fix it instead of the suggested fix. */
+export function CommentInput({ theme, reviewKey, findingId }: { theme: PluginTheme; reviewKey: string; findingId: string }) {
+  const value = useComments(reviewKey)[findingId] ?? "";
+  return (
+    // Claims the touch so typing inside a pressable card does not also press the card.
+    <View onStartShouldSetResponder={() => true}>
+      <TextInput
+        value={value}
+        onChangeText={(text) => setComment(reviewKey, findingId, text)}
+        multiline
+        placeholder="Comment for the agent, e.g. how to fix it instead"
+        placeholderTextColor={theme.colors.foregroundMuted}
+        accessibilityLabel={`Comment on ${findingId}`}
+        style={{
+          paddingVertical: 6,
+          paddingHorizontal: 10,
+          borderRadius: 6,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface0,
+          color: theme.colors.foreground,
+          fontSize: 13,
+          lineHeight: 18,
+          textAlignVertical: "top",
+        }}
+      />
+    </View>
   );
 }
 

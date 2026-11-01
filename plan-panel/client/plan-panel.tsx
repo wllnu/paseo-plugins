@@ -21,6 +21,7 @@ import { CommentModal } from "./comment-modal";
 import { CommentsModal } from "./comments-modal";
 import { LaunchModal } from "./launch-modal";
 import { PlanView } from "./plan-view";
+import { useTargetPicker, type PanelAgent } from "./target-picker";
 import {
   clearPlanSelection,
   subscribeToPlanSelection,
@@ -39,11 +40,14 @@ function newCommentId(): string {
 export interface AgentSummary {
   status: "initializing" | "idle" | "running" | "error" | "closed";
   title: string | null;
+  provider: string;
+  model: string | null;
 }
 
 export interface PlanViewerProps {
   theme: PluginAgentPanelProps["theme"];
   layout: PluginAgentPanelProps["layout"];
+  workspaceId: string;
   /** Workspace directory containing `.paseo/plans`; null while unknown. */
   directory: string | null;
   /** Agent that receives feedback; empty string when the workspace has no active agent. */
@@ -61,11 +65,12 @@ export interface PlanViewerProps {
 /** Workspace panel entry: reads workspace and agent state with the panel-only hooks. */
 export function PlanPanel({ theme, layout, workspaceId, agentId }: PluginAgentPanelProps) {
   const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
-  const agent = useAgent(agentId, ({ status, title }) => ({ status, title }));
+  const agent = useAgent(agentId, ({ status, title, provider, model }) => ({ status, title, provider, model }));
   return (
     <PlanViewer
       theme={theme}
       layout={layout}
+      workspaceId={workspaceId}
       directory={directory}
       agentId={agentId}
       agent={agent}
@@ -77,6 +82,7 @@ export function PlanPanel({ theme, layout, workspaceId, agentId }: PluginAgentPa
 export function PlanViewer({
   theme,
   layout,
+  workspaceId,
   directory,
   agentId,
   agent,
@@ -108,6 +114,20 @@ export function PlanViewer({
   const [confirmImplement, setConfirmImplement] = useState(false);
   const [launching, setLaunching] = useState(false);
   const registry = useRef(new Map<string, PlanLocatorBase>()).current;
+  const panelAgent = useMemo<PanelAgent | null>(
+    () =>
+      hasAgent && agent
+        ? { id: agentId, title: agent.title || "This agent", status: agent.status, provider: agent.provider, model: agent.model }
+        : null,
+    [agent, agentId, hasAgent],
+  );
+  const implementTarget = useTargetPicker({
+    theme,
+    open: confirmImplement,
+    workspaceId,
+    directory: directory ?? "",
+    panelAgent,
+  });
   const instanceId = useId().replace(/[^A-Za-z0-9_-]/g, "");
   const containerId = `plan-root-${instanceId}`;
   const toolbarId = `plan-selection-toolbar-${instanceId}`;
@@ -274,27 +294,39 @@ export function PlanViewer({
     }
   }, [agentId, comments, hasAgent, planDoc, paseo, pendingComments, saveComments, selectedPlan, sending, toast]);
 
-  /** Pressing Implement approves the plan; the agent beside the panel implements it, with subagents where useful. */
+  /** Pressing Implement approves the plan; the chosen agent implements it, with subagents where useful. */
+  const target = implementTarget.target;
   const startImplement = useCallback(async () => {
-    if (!selectedPlan || !planDoc || !hasAgent || launching) return;
+    if (!selectedPlan || !planDoc || !target || launching) return;
     setLaunching(true);
+    const prompt = buildImplementPrompt({
+      planName: selectedPlan.name,
+      planTitle: planDoc.title,
+      revision: planDoc.revision,
+      unsentComments: pendingComments.length,
+    });
     try {
-      await paseo.agents.ref(agentId).send(
-        buildImplementPrompt({
-          planName: selectedPlan.name,
-          planTitle: planDoc.title,
-          revision: planDoc.revision,
-          unsentComments: pendingComments.length,
-        }),
-      );
+      let implementer: string;
+      if (target.kind === "agent") {
+        await paseo.agents.ref(target.agentId).send(prompt);
+        implementer = target.title;
+      } else {
+        const title = `Implement: ${planDoc.title}`;
+        await paseo.workspaces.ref(workspaceId).agents.create({
+          config: { provider: `${target.provider}/${target.model}` },
+          prompt,
+          title,
+        });
+        implementer = `new agent “${title}”`;
+      }
       setConfirmImplement(false);
-      toast.show("Asked the agent to implement the plan", { variant: "success" });
+      toast.show(`Asked ${implementer} to implement the plan`, { variant: "success" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not reach the agent.");
     } finally {
       setLaunching(false);
     }
-  }, [agentId, hasAgent, launching, paseo, pendingComments.length, planDoc, selectedPlan, toast]);
+  }, [launching, paseo, pendingComments.length, planDoc, selectedPlan, target, toast, workspaceId]);
 
   const styles = useMemo(() => {
     const pad = layout.compact ? 12 : 20;
@@ -461,7 +493,7 @@ export function PlanViewer({
       label: "Implement",
       icon: "Play",
       primary: true,
-      disabled: !hasAgent || agentStatus === "closed",
+      disabled: false,
       onPress: () => setConfirmImplement(true),
     };
   }
@@ -705,9 +737,8 @@ export function PlanViewer({
           theme={theme}
           title="Implement the plan"
           icon="Play"
-          intro="Implementing approves the plan. The agent beside this panel works until every Done-when criterion passes its check, launching subagents where the work splits. It ticks criteria and keeps a progress log in the plan, so you can follow along here."
+          intro="Implementing approves the plan. The agent you pick works until every Done-when criterion passes its check, launching subagents where the work splits. It ticks criteria and keeps a progress log in the plan, so you can follow along here."
           facts={[
-            { label: "Agent", value: agent?.title ?? "Agent" },
             {
               label: "Done when",
               value: progress && progress.total > 0 ? `${progress.total} criteria` : "No criteria in the plan",
@@ -723,13 +754,19 @@ export function PlanViewer({
                   },
                 ]
               : []),
-            ...(agentStatus === "running"
-              ? [{ tone: "warn" as const, text: "The agent is busy. Sending this interrupts its current turn." }]
+            ...(implementTarget.chosenAgent?.status === "running"
+              ? [
+                  {
+                    tone: "warn" as const,
+                    text: `${implementTarget.chosenAgent.title} is busy. Sending this interrupts its current turn.`,
+                  },
+                ]
               : []),
           ]}
-          confirmLabel="Implement"
+          picker={implementTarget.view}
+          confirmLabel={target?.kind === "new" ? "Start new agent" : "Implement"}
           busy={launching}
-          disabled={!hasAgent || agentStatus === "closed"}
+          disabled={!target}
           onConfirm={() => void startImplement()}
         />
       ) : null}

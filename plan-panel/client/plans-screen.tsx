@@ -42,7 +42,9 @@ function useAgentSummary(agentId: string): AgentSummary | null {
       const handle = paseo.agents.ref(agentId);
       await handle.refresh();
       const snapshot = handle.current();
-      return snapshot ? { status: snapshot.status, title: snapshot.title } : null;
+      return snapshot
+        ? { status: snapshot.status, title: snapshot.title, provider: snapshot.provider, model: snapshot.model ?? null }
+        : null;
     },
   });
   return query.data ?? null;
@@ -60,6 +62,7 @@ function PlanScreenView({ theme, layout, params, onBack, onOpenBesideAgent }: Pl
     <PlanViewer
       theme={theme}
       layout={layout}
+      workspaceId={params.workspaceId ?? ""}
       directory={params.directory ?? null}
       agentId={agentId}
       agent={agent}

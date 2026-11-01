@@ -19,8 +19,8 @@ import { describeCounts, endLineOf, isClosed, sortFindings, statusMap } from "..
 import { buildFixPrompt } from "../shared/fix-prompt";
 import { DiffView, type DiffTarget, type FileMarker } from "./diff-view";
 import { FindingsList } from "./findings-list";
-import { useSelection } from "./selection";
-import { SendModal } from "./send-modal";
+import { clearComments, useComments, useSelection } from "./selection";
+import { SendModal, type PanelAgent, type SendTarget } from "./send-modal";
 import { monoFont, type CodeReference } from "./ui";
 
 export const REVIEW_PANEL_ID = "review";
@@ -39,7 +39,7 @@ function toWorkspacePath(directory: string | null, file: string): string {
 
 export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgentPanelProps) {
   const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
-  const agent = useAgent(agentId, ({ status, title }) => ({ status, title }));
+  const agent = useAgent(agentId, ({ status, title, provider, model }) => ({ status, title, provider, model }));
   const paseo = usePaseo();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -106,7 +106,9 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
     [findings, directory],
   );
 
-  const [rawSelected, setSelected] = useSelection(directory && reviewName ? `${directory}::${reviewName}` : null);
+  const reviewKey = directory && reviewName ? `${directory}::${reviewName}` : null;
+  const [rawSelected, setSelected] = useSelection(reviewKey);
+  const comments = useComments(reviewKey);
   // Drop ids the agent removed from the file and findings the user dismissed.
   const selected = useMemo(
     () => new Set([...rawSelected].filter((id) => statuses.has(id) && statuses.get(id) !== "dismissed")),
@@ -222,14 +224,31 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
   const hasAgent = agentId.length > 0;
   const agentStatus = agent?.status ?? "unknown";
   const agentTitle = agent?.title || "the agent";
-  const canSend = hasAgent && selected.size > 0 && agentStatus !== "closed" && !sending;
+  const canSend = selected.size > 0 && !sending;
+  const panelAgent = useMemo<PanelAgent | null>(
+    () => (hasAgent && agent ? { id: agentId, title: agentTitle, status: agent.status, provider: agent.provider, model: agent.model } : null),
+    [agent, agentId, agentTitle, hasAgent],
+  );
 
   const sendFindings = useCallback(
-    async (note: string, comments: Record<string, string>) => {
+    async (note: string, recipient: SendTarget) => {
       if (!review || !reviewName || selectedFindings.length === 0) return;
       setSending(true);
+      const prompt = buildFixPrompt({ reviewName, review, findings: selectedFindings, note, comments });
+      let sentTo: string;
       try {
-        await paseo.agents.ref(agentId).send(buildFixPrompt({ reviewName, review, findings: selectedFindings, note, comments }));
+        if (recipient.kind === "agent") {
+          await paseo.agents.ref(recipient.agentId).send(prompt);
+          sentTo = recipient.title;
+        } else {
+          const title = `Fix: ${review.title}`;
+          await paseo.workspaces.ref(workspaceId).agents.create({
+            config: { provider: `${recipient.provider}/${recipient.model}` },
+            prompt,
+            title,
+          });
+          sentTo = `new agent “${title}”`;
+        }
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not send the findings to the agent.");
         setSending(false);
@@ -238,12 +257,13 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
       const sentAt = new Date().toISOString();
       patchFindings(Object.fromEntries(selectedFindings.map((finding) => [finding.id, { sentAt }])));
       setSelected(new Set());
+      if (reviewKey) clearComments(reviewKey, selectedFindings.map((finding) => finding.id));
       setSendOpen(false);
       setSending(false);
       const count = selectedFindings.length;
-      toast.show(`Sent ${count === 1 ? "1 finding" : `${count} findings`} to ${agentTitle}`, { variant: "success" });
+      toast.show(`Sent ${count === 1 ? "1 finding" : `${count} findings`} to ${sentTo}`, { variant: "success" });
     },
-    [agentId, agentTitle, paseo, patchFindings, review, reviewName, selectedFindings, setSelected, toast],
+    [comments, paseo, patchFindings, review, reviewKey, reviewName, selectedFindings, setSelected, toast, workspaceId],
   );
 
   const styles = useMemo(() => {
@@ -397,6 +417,7 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
             findings={findings}
             statuses={statuses}
             selected={selected}
+            reviewKey={reviewKey ?? ""}
             activeFindingId={wide ? (target?.findingId ?? null) : null}
             knownFiles={knownFiles}
             onToggle={toggle}
@@ -418,6 +439,7 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
               target={target}
               markers={markers}
               selected={selected}
+              reviewKey={reviewKey ?? ""}
               knownFiles={knownFiles}
               locationNav={locationNav}
               onToggle={toggle}
@@ -505,9 +527,11 @@ export function ReviewPanel({ theme, layout, workspaceId, agentId }: PluginAgent
         theme={theme}
         platform={layout.platform}
         findings={selectedFindings}
+        reviewKey={reviewKey ?? ""}
         statuses={statuses}
-        agentTitle={agentTitle}
-        agentBusy={agentStatus === "running"}
+        workspaceId={workspaceId}
+        directory={directory ?? ""}
+        panelAgent={panelAgent}
         busy={sending}
         onSend={sendFindings}
       />

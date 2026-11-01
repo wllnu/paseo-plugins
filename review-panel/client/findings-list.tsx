@@ -14,7 +14,7 @@ import {
   shortPath,
   type FindingStatus,
 } from "../shared/findings";
-import { Checkbox, LinkedText, StatusChip, monoFont, severityColor, type CodeReference, type Platform } from "./ui";
+import { Checkbox, CommentInput, LinkedText, StatusChip, monoFont, severityColor, type CodeReference, type Platform } from "./ui";
 
 const VERDICT_LABEL: Record<Verdict, string> = {
   approve: "Approve",
@@ -32,6 +32,8 @@ export interface FindingsListProps {
   findings: readonly Finding[];
   statuses: ReadonlyMap<string, FindingStatus>;
   selected: ReadonlySet<string>;
+  /** Key of the review's selection and comments. */
+  reviewKey: string;
   /** Finding whose location is open in the diff view, highlighted in the list. */
   activeFindingId: string | null;
   knownFiles: readonly string[];
@@ -178,6 +180,7 @@ export function FindingsList(props: FindingsListProps) {
                 finding={finding}
                 status={statuses.get(finding.id) ?? "open"}
                 checked={selected.has(finding.id)}
+                reviewKey={props.reviewKey}
                 active={props.activeFindingId === finding.id}
                 knownFiles={knownFiles}
                 onToggle={props.onToggle}
@@ -199,6 +202,7 @@ interface FindingCardProps {
   finding: Finding;
   status: FindingStatus;
   checked: boolean;
+  reviewKey: string;
   active: boolean;
   knownFiles: readonly string[];
   onToggle(id: string): void;
@@ -213,6 +217,7 @@ const FindingCard = memo(function FindingCard({
   finding,
   status,
   checked,
+  reviewKey,
   active,
   knownFiles,
   onToggle,
@@ -369,6 +374,7 @@ const FindingCard = memo(function FindingCard({
             {finding.resolution.note}
           </Text>
         ) : null}
+        {checked ? <CommentInput theme={theme} reviewKey={reviewKey} findingId={finding.id} /> : null}
       </View>
 
       <View style={styles.actions}>

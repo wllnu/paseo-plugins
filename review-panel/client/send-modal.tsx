@@ -1,10 +1,33 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon, Modal, TextInput } from "@getpaseo/plugin/client/react-native";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Finding } from "../shared/contracts";
 import type { FindingStatus } from "../shared/findings";
-import { monoFont, severityColor, type Platform } from "./ui";
+import { CommentInput, monoFont, severityColor, type Platform } from "./ui";
+
+const AGENTS_POLL_MS = 3000;
+const NEW_AGENT = "new";
+
+export type SendTarget =
+  | { kind: "agent"; agentId: string; title: string }
+  | { kind: "new"; provider: string; model: string };
+
+export interface PanelAgent {
+  id: string;
+  title: string;
+  status: string;
+  provider: string;
+  model: string | null;
+}
+
+interface TargetAgent {
+  id: string;
+  title: string;
+  status: string;
+}
 
 export interface SendModalProps {
   open: boolean;
@@ -12,13 +35,15 @@ export interface SendModalProps {
   theme: PluginTheme;
   platform: Platform;
   findings: readonly Finding[];
+  /** Key of the review's selection and comments. */
+  reviewKey: string;
   statuses: ReadonlyMap<string, FindingStatus>;
-  agentTitle: string;
-  /** The agent is mid-turn: sending interrupts it. */
-  agentBusy: boolean;
+  workspaceId: string;
+  directory: string;
+  /** The agent the panel sits beside; the default target. */
+  panelAgent: PanelAgent | null;
   busy: boolean;
-  /** `comments` holds the per-finding comments, keyed by finding id. */
-  onSend(note: string, comments: Record<string, string>): Promise<void>;
+  onSend(note: string, target: SendTarget): Promise<void>;
 }
 
 export function SendModal({
@@ -27,20 +52,83 @@ export function SendModal({
   theme,
   platform,
   findings,
+  reviewKey,
   statuses,
-  agentTitle,
-  agentBusy,
+  workspaceId,
+  directory,
+  panelAgent,
   busy,
   onSend,
 }: SendModalProps) {
+  const paseo = usePaseo();
   const [note, setNote] = useState("");
-  const [comments, setComments] = useState<Record<string, string>>({});
+  // null means "use the default", so the choice follows agents and providers as they load.
+  const [choice, setChoice] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
+  const [model, setModel] = useState<string | null>(null);
   useEffect(() => {
-    if (open) {
-      setNote("");
-      setComments({});
-    }
+    if (!open) return;
+    setNote("");
+    setChoice(null);
+    setProvider(null);
+    setModel(null);
   }, [open]);
+
+  // lazy: polls the agent directory (capped at 200 agents) while the dialog is open.
+  // Upgrade path: agents.list({ subscribe: {} }) and apply agent_update messages.
+  const agentsQuery = useQuery({
+    queryKey: ["review-panel", "agents"],
+    queryFn: () =>
+      paseo.agents.list({
+        filter: { includeArchived: false },
+        sort: [{ key: "created_at", direction: "desc" }],
+        page: { limit: 200 },
+      }),
+    enabled: open,
+    refetchInterval: AGENTS_POLL_MS,
+  });
+  const agents = useMemo<TargetAgent[]>(() => {
+    const others = (agentsQuery.data?.entries ?? [])
+      .map((entry) => entry.agent)
+      .filter((agent) => agent.workspaceId === workspaceId && agent.status !== "closed" && agent.id !== panelAgent?.id)
+      .map((agent) => ({ id: agent.id, title: agent.title || "Untitled agent", status: agent.status }));
+    return panelAgent && panelAgent.status !== "closed" ? [panelAgent, ...others] : others;
+  }, [agentsQuery.data, workspaceId, panelAgent]);
+
+  const effectiveChoice = choice === NEW_AGENT || agents.some((agent) => agent.id === choice) ? choice : (agents[0]?.id ?? NEW_AGENT);
+  const chosenAgent = agents.find((agent) => agent.id === effectiveChoice) ?? null;
+
+  const providersQuery = useQuery({
+    queryKey: ["review-panel", "providers", directory],
+    queryFn: () => paseo.providers.snapshot({ cwd: directory }),
+    enabled: open && effectiveChoice === NEW_AGENT,
+    refetchInterval: (query) =>
+      query.state.data?.entries.some((entry) => entry.enabled && entry.status === "loading") ? AGENTS_POLL_MS : false,
+  });
+  const providers = useMemo(
+    () =>
+      (providersQuery.data?.entries ?? [])
+        .filter((entry) => entry.enabled && entry.status === "ready")
+        .map((entry) => ({
+          id: entry.provider,
+          label: entry.label || entry.provider,
+          models: (entry.models ?? []).filter((candidate) => candidate.isSelectable !== false),
+        }))
+        .filter((entry) => entry.models.length > 0),
+    [providersQuery.data],
+  );
+  const chosenProvider =
+    providers.find((entry) => entry.id === (provider ?? panelAgent?.provider)) ?? providers[0] ?? null;
+  const models = chosenProvider?.models ?? [];
+  const preferredModel = model ?? (chosenProvider?.id === panelAgent?.provider ? panelAgent?.model : null);
+  const chosenModel =
+    models.find((candidate) => candidate.id === preferredModel) ?? models.find((candidate) => candidate.isDefault) ?? models[0] ?? null;
+
+  const target: SendTarget | null = chosenAgent
+    ? { kind: "agent", agentId: chosenAgent.id, title: chosenAgent.title }
+    : effectiveChoice === NEW_AGENT && chosenProvider && chosenModel
+      ? { kind: "new", provider: chosenProvider.id, model: chosenModel.id }
+      : null;
 
   const styles = useMemo(
     () => ({
@@ -60,19 +148,34 @@ export function SendModal({
         backgroundColor: theme.colors.surface2,
       },
       noticeText: { flex: 1, color: theme.colors.foreground, fontSize: 12, lineHeight: 17 },
-      comment: {
-        marginLeft: 15,
-        paddingVertical: 6,
+      section: { gap: 6 },
+      label: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "700" as const, textTransform: "uppercase" as const },
+      options: { borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border, overflow: "hidden" as const },
+      option: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        paddingVertical: 8,
         paddingHorizontal: 10,
-        borderRadius: 6,
+        backgroundColor: theme.colors.surface1,
+      },
+      optionDivider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
+      optionActive: { backgroundColor: theme.colors.surface2 },
+      optionTitle: { flex: 1, color: theme.colors.foreground, fontSize: 13 },
+      optionMeta: { color: theme.colors.foregroundMuted, fontSize: 12 },
+      chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6 },
+      chip: {
+        paddingVertical: 4,
+        paddingHorizontal: 10,
+        borderRadius: 999,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface1,
-        color: theme.colors.foreground,
-        fontSize: 13,
-        lineHeight: 18,
-        textAlignVertical: "top" as const,
       },
+      chipActive: { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
+      chipText: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
+      chipTextActive: { color: theme.colors.accentForeground },
+      hint: { color: theme.colors.foregroundMuted, fontSize: 12 },
       input: {
         minHeight: 80,
         padding: 12,
@@ -111,11 +214,61 @@ export function SendModal({
   );
 
   const resent = findings.filter((finding) => statuses.get(finding.id) !== "open").map((finding) => finding.id);
-  const canSend = findings.length > 0 && !busy;
+  const canSend = findings.length > 0 && target !== null && !busy;
+  const sendLabel = target?.kind === "agent" ? `Send to ${target.title}` : "Start new agent";
 
   async function send() {
-    if (!canSend) return;
-    await onSend(note, comments);
+    if (!canSend || !target) return;
+    await onSend(note, target);
+  }
+
+  function statusColor(status: string): string {
+    if (status === "running") return theme.colors.statusWarning;
+    if (status === "error") return theme.colors.statusDanger;
+    if (status === "idle") return theme.colors.statusSuccess;
+    return theme.colors.border;
+  }
+
+  function renderOption(id: string, title: string, meta: string, dotColor: string | null, index: number) {
+    const active = id === effectiveChoice;
+    return (
+      <Pressable
+        key={id}
+        accessibilityRole="radio"
+        accessibilityState={{ checked: active }}
+        accessibilityLabel={`${title}, ${meta}`}
+        style={[styles.option, index > 0 ? styles.optionDivider : null, active ? styles.optionActive : null]}
+        onPress={() => setChoice(id)}
+      >
+        <Icon name={active ? "CircleDot" : "Circle"} size={15} color={active ? theme.colors.accent : theme.colors.foregroundMuted} />
+        {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+        <Text style={styles.optionTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={styles.optionMeta}>{meta}</Text>
+      </Pressable>
+    );
+  }
+
+  function renderChips<T extends { id: string; label: string }>(items: readonly T[], activeId: string | undefined, onPick: (id: string) => void) {
+    return (
+      <View style={styles.chips}>
+        {items.map((item) => {
+          const active = item.id === activeId;
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active }}
+              style={[styles.chip, active ? styles.chipActive : null]}
+              onPress={() => onPick(item.id)}
+            >
+              <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
   }
 
   return (
@@ -126,6 +279,43 @@ export function SendModal({
       onOpenChange={onOpenChange}
     >
       <Modal.Content>
+        <View style={styles.section}>
+          <Text style={styles.label}>Send to</Text>
+          <View style={styles.options} accessibilityRole="radiogroup">
+            {agents.map((agent, index) =>
+              renderOption(
+                agent.id,
+                agent.title,
+                agent.id === panelAgent?.id ? `${agent.status} · this panel` : agent.status,
+                statusColor(agent.status),
+                index,
+              ),
+            )}
+            {renderOption(NEW_AGENT, "New agent", "starts a new thread", null, agents.length)}
+          </View>
+          {agentsQuery.isError ? <Text style={styles.hint}>Could not list the other agents in this workspace.</Text> : null}
+        </View>
+        {effectiveChoice === NEW_AGENT ? (
+          <View style={styles.section}>
+            {providersQuery.isError ? (
+              <Text style={styles.hint}>Could not load providers.</Text>
+            ) : !providersQuery.data ? (
+              <Text style={styles.hint}>Loading providers…</Text>
+            ) : providers.length === 0 ? (
+              <Text style={styles.hint}>No provider is ready to start an agent.</Text>
+            ) : (
+              <>
+                <Text style={styles.label}>Provider</Text>
+                {renderChips(providers, chosenProvider?.id, (id) => {
+                  setProvider(id);
+                  setModel(null);
+                })}
+                <Text style={styles.label}>Model</Text>
+                {renderChips(models, chosenModel?.id, setModel)}
+              </>
+            )}
+          </View>
+        ) : null}
         <View style={styles.list}>
           {findings.map((finding) => (
             <View key={finding.id} style={styles.entry}>
@@ -136,22 +326,16 @@ export function SendModal({
                   {finding.title}
                 </Text>
               </View>
-              <TextInput
-                value={comments[finding.id] ?? ""}
-                onChangeText={(text) => setComments((current) => ({ ...current, [finding.id]: text }))}
-                multiline
-                placeholder="Optional comment, e.g. how to fix it instead"
-                placeholderTextColor={theme.colors.foregroundMuted}
-                style={styles.comment}
-                accessibilityLabel={`Comment on ${finding.id}`}
-              />
+              <View style={{ marginLeft: 15 }}>
+                <CommentInput theme={theme} reviewKey={reviewKey} findingId={finding.id} />
+              </View>
             </View>
           ))}
         </View>
-        {agentBusy ? (
+        {chosenAgent?.status === "running" ? (
           <View style={styles.notice}>
             <Icon name="TriangleAlert" size={15} color={theme.colors.statusWarning} />
-            <Text style={styles.noticeText}>{agentTitle} is working right now. Sending interrupts its current turn.</Text>
+            <Text style={styles.noticeText}>{chosenAgent.title} is working right now. Sending interrupts its current turn.</Text>
           </View>
         ) : null}
         {resent.length > 0 ? (
@@ -177,14 +361,14 @@ export function SendModal({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Send to ${agentTitle}`}
+            accessibilityLabel={sendLabel}
             accessibilityState={{ disabled: !canSend }}
             disabled={!canSend}
             style={[styles.primary, canSend ? null : styles.primaryDisabled]}
             onPress={() => void send()}
           >
             <Icon name="Send" size={15} color={theme.colors.accentForeground} />
-            <Text style={styles.primaryText}>{busy ? "Sending…" : `Send to ${agentTitle}`}</Text>
+            <Text style={styles.primaryText}>{busy ? "Sending…" : sendLabel}</Text>
           </Pressable>
         </View>
       </Modal.Content>

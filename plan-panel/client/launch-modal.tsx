@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/react-native";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 export interface LaunchFact {
@@ -23,6 +23,8 @@ export interface LaunchModalProps {
   intro: string;
   facts: readonly LaunchFact[];
   notes: readonly LaunchNote[];
+  /** Where the work goes, shown under the intro. */
+  picker?: ReactNode;
   confirmLabel: string;
   busy: boolean;
   disabled?: boolean;
@@ -39,6 +41,7 @@ export function LaunchModal({
   intro,
   facts,
   notes,
+  picker,
   confirmLabel,
   busy,
   disabled,
@@ -89,6 +92,7 @@ export function LaunchModal({
     >
       <Modal.Content>
         <Text style={styles.intro}>{intro}</Text>
+        {picker}
         {facts.length > 0 ? (
           <View style={styles.facts}>
             {facts.map((fact) => (

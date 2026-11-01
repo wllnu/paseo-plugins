@@ -1,6 +1,6 @@
 # Review panel
 
-Shows the findings of an agent's code review in a workspace panel beside the agent, grouped into blocking, should fix, and nitpicks. Tick the findings you want fixed, add an optional note, and send them back to the agent in one message. Every finding lists the files and lines it is about; tap one to open a diff of that file scrolled to those lines, with the finding shown inline after them, the way review comments appear on a pull request.
+Shows the findings of an agent's code review in a workspace panel beside the agent, grouped into blocking, should fix, and nitpicks. Tick the findings you want fixed, add an optional note, and send them in one message to the agent that did the review, another open agent in the workspace, or a new agent thread with the provider and model you pick. Every finding lists the files and lines it is about; tap one to open a diff of that file scrolled to those lines, with the finding shown inline after them, the way review comments appear on a pull request.
 
 ## How it works
 
@@ -12,8 +12,8 @@ On a wide panel the findings list and the diff sit side by side; on narrow windo
 
 ## Setup
 
-Pair it with the `paseo-review` agent skill, which reviews a change, classifies and locates each finding, writes the review file in the format the panel reads, and fixes the findings you send back. Open the panel from the workspace tab bar, the Command Center (Open review panel), or the `/review-panel` composer command. The panel is an agent panel: findings you send go to the agent it is open beside. The workspace must be a git repository with the reviewed commits available locally.
+Pair it with the `paseo-review` agent skill, which reviews a change, classifies and locates each finding, writes the review file in the format the panel reads, and fixes the findings you send back. Open the panel from the workspace tab bar, the Command Center (Open review panel), or the `/review-panel` composer command. The panel is an agent panel: the send dialog starts on the agent it is open beside, and lists the workspace's other open agents and a new agent option. A new agent is titled after the review and starts on the fix message right away. The workspace must be a git repository with the reviewed commits available locally.
 
 ## Limits
 
-Sending findings to an agent that is in the middle of a turn interrupts that turn; the send dialog warns about this. The diff view shows one file at a time and at most 4000 lines of it. Line numbers come from the review file, so they are only as accurate as the reviewing agent made them.
+Sending findings to an agent that is in the middle of a turn interrupts that turn; the send dialog warns about this. A new agent uses the provider's default mode and thinking level. The diff view shows one file at a time and at most 4000 lines of it. Line numbers come from the review file, so they are only as accurate as the reviewing agent made them.

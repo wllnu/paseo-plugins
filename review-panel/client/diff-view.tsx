@@ -17,7 +17,7 @@ import {
 } from "../shared/contracts";
 import { endLineOf, formatLines, isClosed, shortRef, type FindingStatus } from "../shared/findings";
 import { syntaxColors } from "./syntax-colors";
-import { Checkbox, LinkedText, StatusChip, Tint, monoFont, severityColor, type CodeReference, type Platform } from "./ui";
+import { Checkbox, CommentInput, LinkedText, StatusChip, Tint, monoFont, severityColor, type CodeReference, type Platform } from "./ui";
 
 /** What the diff view is pointed at: a finding's location, or a `path:line` reference from finding text. */
 export interface DiffTarget {
@@ -46,6 +46,8 @@ export interface DiffViewProps {
   target: DiffTarget;
   markers: readonly FileMarker[];
   selected: ReadonlySet<string>;
+  /** Key of the review's selection and comments. */
+  reviewKey: string;
   knownFiles: readonly string[];
   /** Step through the focused finding's locations. */
   locationNav: { index: number; count: number; onStep(delta: number): void } | null;
@@ -326,6 +328,7 @@ export function DiffView(props: DiffViewProps) {
                 marker={marker}
                 focused={focused}
                 checked={props.selected.has(marker.finding.id)}
+                reviewKey={props.reviewKey}
                 knownFiles={props.knownFiles}
                 onToggle={props.onToggle}
                 onFocus={props.onFocus}
@@ -477,6 +480,7 @@ interface MarkerCardProps {
   marker: FileMarker;
   focused: boolean;
   checked: boolean;
+  reviewKey: string;
   knownFiles: readonly string[];
   onToggle(id: string): void;
   onFocus(finding: Finding, locationIndex: number): void;
@@ -489,6 +493,7 @@ const MarkerCard = memo(function MarkerCard({
   marker,
   focused,
   checked,
+  reviewKey,
   knownFiles,
   onToggle,
   onFocus,
@@ -564,6 +569,11 @@ const MarkerCard = memo(function MarkerCard({
               />
             </View>
           ) : null}
+        </View>
+      ) : null}
+      {checked ? (
+        <View style={{ paddingLeft: 30 }}>
+          <CommentInput theme={theme} reviewKey={reviewKey} findingId={finding.id} />
         </View>
       ) : null}
     </Pressable>
