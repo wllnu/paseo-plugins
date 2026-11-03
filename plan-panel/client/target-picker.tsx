@@ -24,6 +24,8 @@ interface TargetAgent {
   id: string;
   title: string;
   status: string;
+  provider: string | null;
+  model: string | null;
 }
 
 export interface TargetPickerInput {
@@ -75,7 +77,13 @@ export function useTargetPicker({ theme, open, workspaceId, directory, panelAgen
     const others = (agentsQuery.data?.entries ?? [])
       .map((entry) => entry.agent)
       .filter((agent) => agent.workspaceId === workspaceId && agent.status !== "closed" && agent.id !== panelAgent?.id)
-      .map((agent) => ({ id: agent.id, title: agent.title || "Untitled agent", status: agent.status }));
+      .map((agent) => ({
+        id: agent.id,
+        title: agent.title || "Untitled agent",
+        status: agent.status,
+        provider: agent.provider,
+        model: agent.model,
+      }));
     return panelAgent && panelAgent.status !== "closed" ? [panelAgent, ...others] : others;
   }, [agentsQuery.data, workspaceId, panelAgent]);
 
@@ -85,7 +93,8 @@ export function useTargetPicker({ theme, open, workspaceId, directory, panelAgen
   const providersQuery = useQuery({
     queryKey: ["plan-panel", "providers", directory],
     queryFn: () => paseo.providers.snapshot({ cwd: directory }),
-    enabled: open && effectiveChoice === NEW_AGENT,
+    // Also loaded for existing agents so their rows can show the model's label instead of its id.
+    enabled: open,
     refetchInterval: (query) =>
       query.state.data?.entries.some((entry) => entry.enabled && entry.status === "loading") ? POLL_MS : false,
   });
@@ -101,6 +110,11 @@ export function useTargetPicker({ theme, open, workspaceId, directory, panelAgen
         .filter((entry) => entry.models.length > 0),
     [providersQuery.data],
   );
+  function modelLabel(agent: TargetAgent): string | null {
+    if (!agent.model) return null;
+    const entry = providersQuery.data?.entries.find((candidate) => candidate.provider === agent.provider);
+    return entry?.models?.find((candidate) => candidate.id === agent.model)?.label ?? agent.model;
+  }
   const chosenProvider = providers.find((entry) => entry.id === (provider ?? panelAgent?.provider)) ?? providers[0] ?? null;
   const models = chosenProvider?.models ?? [];
   const preferredModel = model ?? (chosenProvider?.id === panelAgent?.provider ? panelAgent?.model : null);
@@ -206,7 +220,7 @@ export function useTargetPicker({ theme, open, workspaceId, directory, panelAgen
             renderOption(
               agent.id,
               agent.title,
-              agent.id === panelAgent?.id ? `${agent.status} · this panel` : agent.status,
+              [agent.status, modelLabel(agent), agent.id === panelAgent?.id ? "this panel" : null].filter(Boolean).join(" · "),
               statusColor(agent.status),
               index,
             ),
