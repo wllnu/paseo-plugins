@@ -28,7 +28,17 @@ Keep `.paseo/factory/<run>.json` current at every step. The factory panel shows 
 - Update `stage` and `status` and append a `log` entry at every stage change, every agent you start, every commit batch, and every escalation. Set `updatedAt` on each write.
 - If `.paseo/` is not ignored by git, append `.paseo/` to `.git/info/exclude`.
 
+**Archive.** `.paseo/` is lost when a worktree is removed, so every run is archived in the repository's shared git directory when it ends, and new runs read the archive before the interview. Both steps are in `references/archive.md`.
+
 **Resume.** If a run file for this request exists, or the user points you at one, read it, the plans, and the reviews it lists, then continue at its `stage`. Do not redo finished stages.
+
+## Your own subagents
+
+You may start helpers for your own work: exploring the code before the interview or a plan, research, or a self-contained part of a build. They are not the critic or the reviewers and do not go in the run file. Keep the expensive model for your own reasoning (interview, decisions, triage) and run helpers on cheaper ones:
+
+- **Your provider's subagent tool** (Claude Code's Agent tool, Codex subagents) is the default for exploration and lookups, because it answers within your turn. Always set the model, since the tool otherwise inherits yours: `model: "sonnet"` in Claude Code, `haiku` for a plain file search. Never run a helper on Opus or another top tier.
+- **A Paseo profile** through `create_agent` when research is broad enough to run in the background, or a build part takes long. Call `list_profiles` and pick by notes: **Researcher** for codebase research, **Builder** for a UI or feature part, **Minion** for a small, fully specified change. You wait for its finish notification, so start it between interview rounds, not in the middle of one.
+- Do not start a helper for something a few searches answer.
 
 ## Stages
 
@@ -42,6 +52,7 @@ interview → plan → plan-review → approval → (per plan: build → review 
 2. Uncommitted changes would mix with the factory's commits. If there are any, ask the user whether to commit them first, leave them out of the run (you will never stage them), or stop. Ask this together with the first interview round.
 3. If the current branch is the repository's default branch, recommend creating `factory/<run>` in the first interview round. Never switch workspaces or create worktrees: the user picks the workspace.
 4. Create the run file with `stage: "interview"`, `base: <git rev-parse HEAD>`, the branch, and the request in the user's own words.
+5. Read past runs as `references/archive.md` describes, and bring what applies into the first interview round.
 
 ### 2. Interview and plan
 
@@ -156,7 +167,8 @@ When every plan is done:
 1. Run the full gate one last time on `HEAD`.
 2. Archive the critic and the reviewers with `archive_agent`. Their ids stay in the run file.
 3. Set `stage: "done"`, `status: "done"`, and add a final log entry.
-4. Reply with the report below. `git log --reverse --format='%h %s' <run base>..HEAD` gives the commits.
+4. Archive the run as `references/archive.md` describes.
+5. Reply with the report below. `git log --reverse --format='%h %s' <run base>..HEAD` gives the commits.
 
 ```
 Factory done: <run title>
@@ -178,7 +190,7 @@ Your decisions: <escalations and your answers, or none>
 Follow-ups: <out of scope things noticed, or none>
 ```
 
-If the run stops before it is done (blocked, or the user says stop), set `status: "blocked"` or `"stopped"`, log why, and report the same way with what is open.
+If the run stops before it is done (blocked, or the user says stop), set `status: "blocked"` or `"stopped"`, log why, archive the run, and report the same way with what is open.
 
 ## Hard rules
 

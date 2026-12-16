@@ -112,6 +112,8 @@ flowchart LR
 
 Open `/factory-panel` to follow a run, or **Factory** in the sidebar for the runs in all your workspaces. The agent never pushes, amends, or switches workspaces. Run it in the workspace you want the commits in.
 
+When a run ends, the agent copies its run file, plans, critique, and reviews to `.git/paseo/archive/` in the main checkout, with a short summary of the commits, changed files, and decisions. Removing a worktree doesn't touch the archive, and git never commits it. New runs search it before the interview, so they don't ask again what you already decided. The archive is gone if you delete the main checkout or clone again.
+
 ### Rules
 
 Put rulesets in a `.rules/` folder at the root of a repository, or in `~/.config/paseo-rules/` for rules that apply everywhere. A ruleset is one markdown file of rules, each with a severity and a description of when it counts as broken and when it counts as followed. [`paseo-rules/examples/ui.md`](paseo-rules/examples/ui.md) is a complete example, and the `write-ruleset` skill can convert an existing style guide for you.

@@ -30,6 +30,8 @@ A plan with `<meta name="plan-run" content="<run>">` belongs to a `paseo-factory
 
 Look at the codebase before asking anything. Find the files the request touches, the existing patterns, the test and check commands, and anything that already does part of the job. Questions the code can answer are never asked.
 
+If you hand this exploration to subagents, run them on a cheaper model than yours. Claude Code's Agent tool inherits your model unless you set `model`, so pass `model: "sonnet"`, or `haiku` for a plain file search. For broad research in the background, use the Paseo profile named **Researcher** through `create_agent`. Never explore on Opus or another top tier.
+
 Then size the request:
 
 | Size | Typical shape | Interview budget |

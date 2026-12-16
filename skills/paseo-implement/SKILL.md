@@ -56,6 +56,8 @@ Brief a subagent with:
 
 Use your provider's subagent tool when it has one (Claude Code's Agent tool, Codex subagents), or `create_agent` from the **paseo** skill.
 
+Run subagents on a cheaper model than yours. Claude Code's Agent tool inherits your model unless you set `model`, so pass `model: "sonnet"` (`haiku` for a plain file search). With `create_agent`, call `list_profiles` and pick by notes: **Researcher** for exploration, **Builder** for a UI or feature part, **Minion** for a small, fully specified change. Never put a subagent on Opus or another top tier.
+
 ## Guardrails
 
 - **Always** items hold the whole time, not just at the end.
