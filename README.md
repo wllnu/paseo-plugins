@@ -11,6 +11,7 @@ Each folder at the top level is one plugin. The `skills/` folder holds the agent
 | `paseo-rules` | Checks each file an agent changed against rulesets you write in markdown, and lists which rules were followed and which were broken. | Paseo 0.11+, an API key for the judge model |
 | `paseo-subagents` | An Explorer panel that lists an agent's subagents with live status, current activity, tool calls, and edits. You can stop one from the list. | Paseo 0.11+ |
 | `paseo-context` | An Explorer panel that estimates what fills the selected agent's context window, plus a Context trends screen across sessions and models. | Paseo 0.11+ |
+| [`factory-panel`](factory-panel/OVERVIEW.md) | Shows a `paseo-factory` run: its stage, plans and criteria, the critic and reviewer agents, review counts and resolutions, decisions, questions waiting for you, and every commit. A Factory screen in the sidebar lists the runs in all workspaces. | Paseo 0.11.4+, `paseo-factory` skill, a git repository |
 
 ## Install
 
@@ -22,7 +23,7 @@ Turn plugins on first, under **Settings → Plugins → Enable plugins**. Then c
 git clone https://github.com/wllnu/paseo-plugins.git
 cd paseo-plugins
 
-for plugin in plan-panel review-panel paseo-rules paseo-subagents paseo-context; do
+for plugin in plan-panel review-panel paseo-rules paseo-subagents paseo-context factory-panel; do
   (cd "$plugin" && npm install && paseo plugin add "$PWD")
 done
 ```
@@ -40,7 +41,7 @@ To update, run `git pull`, then `npm install` in each plugin folder, then `paseo
 The plan and review panels only display files. An agent writes those files, and the skills teach it the format. Symlink the skills into your agent's skills folder, so `git pull` updates them too. For Claude Code:
 
 ```bash
-for skill in paseo-plan paseo-implement paseo-review write-ruleset; do
+for skill in paseo-plan paseo-implement paseo-review paseo-factory write-ruleset; do
   ln -sfn "$PWD/skills/$skill" ~/.claude/skills/$skill
 done
 ```
@@ -52,6 +53,7 @@ Other providers use their own folder, such as `~/.agents/skills/`. Don't copy `w
 | `paseo-plan` | `plan-panel` | Interviews you about a request, writes a plan (task, guardrails, definition of done) to `.paseo/plans/`, and revises it from your comments until you approve it |
 | `paseo-implement` | `plan-panel` | Implements an approved plan until every "Done when" criterion passes its check. It ticks criteria and keeps a progress log in the plan, and uses subagents where the work splits |
 | `paseo-review` | `review-panel` | Reviews a change, writes the findings to `.paseo/reviews/`, and fixes the ones you send back |
+| `paseo-factory` | `factory-panel` | Runs a task from interview to reviewed, committed code, using the three skills above and two separate reviewer agents |
 | `write-ruleset` | `paseo-rules` | Turns a style guide or a loose list of rules into a ruleset the rules check can judge |
 
 ## Using them
@@ -79,6 +81,36 @@ The **Plans** entry in the sidebar lists plans from all your workspaces.
 For a code review, ask an agent to review a branch, commit, PR, or uncommitted changes, or type `/paseo-review <what to review>`. Open the result with `/review-panel`. Tap a file reference to see the diff at those lines, tick the findings you want fixed, and send them.
 
 [plan-panel/OVERVIEW.md](plan-panel/OVERVIEW.md) and [review-panel/OVERVIEW.md](review-panel/OVERVIEW.md) cover the details and limits.
+
+### Factory
+
+`/paseo-factory <task, idea, or bug>` runs the whole loop with one main agent and three helpers:
+
+```mermaid
+flowchart LR
+  ask["/paseo-factory"] --> interview["Interview with you"]
+  interview --> plans["1..n plans"]
+  plans --> critic["Plan critic"]
+  critic --> approve{"Needs you?"}
+  approve -- "yes" --> you["You approve all plans"]
+  approve -- "small and low risk" --> build
+  you --> build["Build with commits"]
+  build --> blind["Blind reviewer"]
+  build --> verify["Verifier"]
+  blind --> triage["Triage and fix"]
+  verify --> triage
+  triage -- "fix, max 2 review rounds" --> blind
+  triage --> report["Report with every commit"]
+```
+
+1. The main agent interviews you, as `paseo-plan` does, and writes one plan, or several for a big task.
+2. A fresh agent critiques the plans without seeing the interview. The main agent applies or rejects each point. A point that goes against one of your decisions comes back to you.
+3. The agent approves small, low-risk plans itself. Anything bigger, or anything touching auth, data, schema, public APIs, or dependencies, waits for you. You approve all plans of a run at once, in chat or with Implement in the Plan panel.
+4. It builds each plan against its "Done when" and commits as it goes. Reviews only start once typecheck, lint, and tests pass.
+5. Two agents review each plan's commits. The blind reviewer, using your **Review** profile, never learns the task and looks for security, side effects, and performance problems. The verifier gets the plan and reruns every criterion's check itself. Both write review files, so their findings show in the Review panel.
+6. The main agent triages the findings: security first, then performance, then usability. It decides small, local calls itself and asks you about trade-offs. After at most two review rounds, the report lists every plan, every commit with what it did, and every finding fixed or marked won't fix with the reason.
+
+Open `/factory-panel` to follow a run, or **Factory** in the sidebar for the runs in all your workspaces. The agent never pushes, amends, or switches workspaces. Run it in the workspace you want the commits in.
 
 ### Rules
 

@@ -11,6 +11,8 @@ You implement one approved plan. The plan is a contract with three parts: **Task
 
 **Input:** $ARGUMENTS, or the `[plan-panel implement]` message, which names the plan file. Without either, use the newest `.paseo/plans/*.html` whose `plan-status` is `approved`, and say which one you picked.
 
+**Factory runs.** A plan with `<meta name="plan-run" content="<run>">` belongs to a `paseo-factory` run. Follow the `paseo-factory` skill and its run file `.paseo/factory/<run>.json` instead. It uses this skill for its build stage and overrides the rules here on commits and reviews.
+
 ## Start
 
 1. Read the whole plan, including every `details` block. Read the files and docs listed under Context.

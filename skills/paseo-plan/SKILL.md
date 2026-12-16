@@ -24,6 +24,8 @@ A plan is a contract, not a recipe. It says **what** to build and why (Task), **
 
 If a message starting with `[plan-panel feedback]` arrives, skip to step 5. If it starts with `[plan-panel implement]`, go to step 6.
 
+A plan with `<meta name="plan-run" content="<run>">` belongs to a `paseo-factory` run. Revise it as described here, but take approval and implementation from the `paseo-factory` skill.
+
 ## Step 1: Size the request
 
 Look at the codebase before asking anything. Find the files the request touches, the existing patterns, the test and check commands, and anything that already does part of the job. Questions the code can answer are never asked.

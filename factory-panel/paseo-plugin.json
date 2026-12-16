@@ -1,0 +1,9 @@
+{
+  "id": "factory-panel",
+  "name": "Factory panel",
+  "description": "Shows paseo-factory runs: stage, plans and criteria, helper agents, reviews and their resolutions, decisions, escalations, and commits",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.11.4"
+  }
+}
