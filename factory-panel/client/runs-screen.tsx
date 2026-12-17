@@ -2,8 +2,9 @@ import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/cl
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { FACTORY_DIR, STAGE_LABEL, listRunsRpc, type RunSummary } from "../shared/contracts";
+import { ARCHIVE_DIR, FACTORY_DIR, STAGE_LABEL, listArchiveRpc, listRunsRpc, type ArchivedRun, type RunSummary } from "../shared/contracts";
 import { CONTENT_STYLE, Chip, FACTORY_PANEL_ID, Muted, RunDetail, STATUS_LABEL, ago, statusColor } from "./factory-panel";
 
 export const RUNS_SCREEN_ID = "runs";
@@ -18,12 +19,23 @@ interface WorkspaceRuns {
   runs: RunSummary[];
 }
 
+interface RepositoryArchive {
+  repository: string;
+  projectName: string;
+  /** A workspace of this repository, used to reach its archive. */
+  workspaceId: string;
+  directory: string;
+  runs: ArchivedRun[];
+}
+
 /** Screen params travel in the URL, so they are all strings. */
 interface RunScreenParams {
   workspaceId: string;
   directory: string;
   run: string;
   title: string;
+  /** "1" when `run` is a folder in the repository's archive. */
+  archived?: string;
 }
 
 /** Header title: the run's title on a run, "Factory runs" on the list. */
@@ -40,8 +52,16 @@ export function createRunsScreen(client: PluginClientContext) {
     const { params } = props;
     if (params.workspaceId && params.directory && params.run) {
       const workspaceId = params.workspaceId;
+      const archived = params.archived === "1";
       return (
-        <RunScreen {...props} directory={params.directory} runName={params.run} onBack={openList} onOpenInWorkspace={() => openInWorkspace(workspaceId)} />
+        <RunScreen
+          {...props}
+          directory={params.directory}
+          runName={params.run}
+          archived={archived}
+          onBack={openList}
+          onOpenInWorkspace={archived ? null : () => openInWorkspace(workspaceId)}
+        />
       );
     }
     return <RunsList {...props} onOpen={openRun} onOpenInWorkspace={openInWorkspace} />;
@@ -51,11 +71,13 @@ export function createRunsScreen(client: PluginClientContext) {
 interface RunScreenProps extends PluginScreenProps {
   directory: string;
   runName: string;
+  archived: boolean;
   onBack(): void;
-  onOpenInWorkspace(): void;
+  /** Null for an archived run: its worktree may be gone. */
+  onOpenInWorkspace: (() => void) | null;
 }
 
-function RunScreen({ theme, layout, navigation, directory, runName, onBack, onOpenInWorkspace }: RunScreenProps) {
+function RunScreen({ theme, layout, navigation, directory, runName, archived, onBack, onOpenInWorkspace }: RunScreenProps) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.colors.surface0 }} contentContainerStyle={{ ...CONTENT_STYLE, maxWidth: 820, width: "100%", alignSelf: "center" }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -63,12 +85,24 @@ function RunScreen({ theme, layout, navigation, directory, runName, onBack, onOp
           <Icon name="ChevronLeft" size={16} color={theme.colors.accent} />
           <Text style={{ color: theme.colors.accent, fontSize: 13 }}>All runs</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open in its workspace" hitSlop={8} onPress={onOpenInWorkspace} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Icon name="PanelRight" size={15} color={theme.colors.accent} />
-          <Text style={{ color: theme.colors.accent, fontSize: 13 }}>Open in workspace</Text>
-        </Pressable>
+        {onOpenInWorkspace ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Open in its workspace" hitSlop={8} onPress={onOpenInWorkspace} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Icon name="PanelRight" size={15} color={theme.colors.accent} />
+            <Text style={{ color: theme.colors.accent, fontSize: 13 }}>Open in workspace</Text>
+          </Pressable>
+        ) : (
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>Archived</Text>
+        )}
       </View>
-      <RunDetail key={`${directory}::${runName}`} theme={theme} layout={layout} directory={directory} runName={runName} navigation={navigation} />
+      <RunDetail
+        key={`${directory}::${runName}::${archived}`}
+        theme={theme}
+        layout={layout}
+        directory={directory}
+        runName={runName}
+        archived={archived}
+        navigation={navigation}
+      />
     </ScrollView>
   );
 }
@@ -78,43 +112,75 @@ interface RunsListProps extends PluginScreenProps {
   onOpenInWorkspace(workspaceId: string): void;
 }
 
+interface AllRuns {
+  live: WorkspaceRuns[];
+  archived: RepositoryArchive[];
+}
+
 function RunsList({ theme, layout, onOpen, onOpenInWorkspace }: RunsListProps) {
   const paseo = usePaseo();
   const listRuns = useRpc(listRunsRpc);
+  const listArchive = useRpc(listArchiveRpc);
 
   const query = useQuery({
     queryKey: ["factory-panel", "all-runs"],
     refetchInterval: LIST_POLL_MS,
     placeholderData: keepPreviousData,
-    queryFn: async (): Promise<WorkspaceRuns[]> => {
+    queryFn: async (): Promise<AllRuns> => {
       const workspaces = await paseo.workspaces.list();
-      const groups = await Promise.all(
-        workspaces.entries.map(async (workspace): Promise<WorkspaceRuns | null> => {
+      const results = await Promise.all(
+        workspaces.entries.map(async (workspace) => {
           const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
           if (!directory || workspace.archivingAt) return null;
           try {
-            const { runs } = await listRuns({ directory });
-            if (runs.length === 0) return null;
-            return {
-              workspaceId: workspace.id,
-              workspaceName: workspace.title ?? workspace.name,
-              projectName: workspace.projectDisplayName,
-              directory,
-              runs,
-            };
+            const [{ runs }, archive] = await Promise.all([listRuns({ directory }), listArchive({ directory })]);
+            return { workspace, directory, runs, archive };
           } catch (error) {
             console.error("factory-panel: could not list runs for", directory, error);
             return null;
           }
         }),
       );
-      return groups
-        .filter((group): group is WorkspaceRuns => group !== null)
-        .sort((a, b) => (b.runs[0]?.modifiedAt ?? 0) - (a.runs[0]?.modifiedAt ?? 0));
+
+      const live: WorkspaceRuns[] = [];
+      const archives = new Map<string, RepositoryArchive>();
+      for (const result of results) {
+        if (!result) continue;
+        const { workspace, directory, runs, archive } = result;
+        if (runs.length > 0) {
+          live.push({
+            workspaceId: workspace.id,
+            workspaceName: workspace.title ?? workspace.name,
+            projectName: workspace.projectDisplayName,
+            directory,
+            runs,
+          });
+        }
+        // Every worktree of a repository reports the same archive; keep the first.
+        if (archive.repository && archive.runs.length > 0 && !archives.has(archive.repository)) {
+          archives.set(archive.repository, {
+            repository: archive.repository,
+            projectName: workspace.projectDisplayName,
+            workspaceId: workspace.id,
+            directory,
+            runs: archive.runs,
+          });
+        }
+      }
+
+      // A run whose worktree still has its run file already shows above.
+      const liveKeys = new Set(live.flatMap((group) => group.runs.map((run) => `${group.directory}::${run.name}`)));
+      const archived = [...archives.values()]
+        .map((group) => ({ ...group, runs: group.runs.filter((run) => !liveKeys.has(`${run.worktree}::${run.run}.json`)) }))
+        .filter((group) => group.runs.length > 0)
+        .sort((a, b) => (b.runs[0]?.archivedAt ?? 0) - (a.runs[0]?.archivedAt ?? 0));
+
+      return { live: live.sort((a, b) => (b.runs[0]?.modifiedAt ?? 0) - (a.runs[0]?.modifiedAt ?? 0)), archived };
     },
   });
 
-  const groups = query.data ?? [];
+  const groups = query.data?.live ?? [];
+  const archived = query.data?.archived ?? [];
   const waiting = groups.flatMap((group) => group.runs).filter((run) => run.status === "waiting").length;
   const pad = layout.compact ? 16 : 24;
 
@@ -131,7 +197,7 @@ function RunsList({ theme, layout, onOpen, onOpenInWorkspace }: RunsListProps) {
         <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>{query.error instanceof Error ? query.error.message : "Could not load runs."}</Text>
       ) : null}
       {!query.data && !query.isError ? <Muted theme={theme}>Loading runs…</Muted> : null}
-      {query.data && groups.length === 0 ? (
+      {query.data && groups.length === 0 && archived.length === 0 ? (
         <View style={{ gap: 8, paddingVertical: 24, alignItems: "center" }}>
           <Text style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>No factory runs yet</Text>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19, textAlign: "center" }}>
@@ -140,19 +206,12 @@ function RunsList({ theme, layout, onOpen, onOpenInWorkspace }: RunsListProps) {
         </View>
       ) : null}
       {groups.map((group) => (
-        <View
+        <GroupCard
           key={group.workspaceId}
-          style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, backgroundColor: theme.colors.surface1, overflow: "hidden" }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10, gap: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-              <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }} numberOfLines={1}>
-                {group.workspaceName}
-              </Text>
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
-                {group.projectName}
-              </Text>
-            </View>
+          theme={theme}
+          title={group.workspaceName}
+          subtitle={group.projectName}
+          action={
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open the factory panel in ${group.workspaceName}`}
@@ -162,48 +221,130 @@ function RunsList({ theme, layout, onOpen, onOpenInWorkspace }: RunsListProps) {
             >
               <Icon name="PanelRight" size={16} color={theme.colors.foregroundMuted} />
             </Pressable>
-          </View>
+          }
+        >
           {group.runs.map((run, index) => (
-            <Pressable
+            <RunRow
               key={run.name}
-              accessibilityRole="button"
-              accessibilityLabel={`Open run ${run.title}`}
+              theme={theme}
+              title={run.title}
+              first={index === 0}
               onPress={() => onOpen({ workspaceId: group.workspaceId, directory: group.directory, run: run.name, title: run.title })}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                borderTopWidth: index > 0 ? 1 : 0,
-                borderTopColor: theme.colors.border,
-                backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-              })}
             >
-              <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
-                <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
-                  {run.title}
+              {run.valid && run.status ? (
+                <Chip theme={theme} label={STATUS_LABEL[run.status]} color={statusColor(theme, run.status)} />
+              ) : (
+                <Chip theme={theme} label="Invalid run file" color={theme.colors.statusDanger} />
+              )}
+              {run.stage ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{STAGE_LABEL[run.stage]}</Text> : null}
+              {run.openEscalations > 0 ? (
+                <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600" }}>
+                  {run.openEscalations} {run.openEscalations === 1 ? "question" : "questions"}
                 </Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                  {run.valid && run.status ? (
-                    <Chip theme={theme} label={STATUS_LABEL[run.status]} color={statusColor(theme, run.status)} />
-                  ) : (
-                    <Chip theme={theme} label="Invalid run file" color={theme.colors.statusDanger} />
-                  )}
-                  {run.stage ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{STAGE_LABEL[run.stage]}</Text> : null}
-                  {run.openEscalations > 0 ? (
-                    <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600" }}>
-                      {run.openEscalations} {run.openEscalations === 1 ? "question" : "questions"}
-                    </Text>
-                  ) : null}
-                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>· {ago(new Date(run.modifiedAt).toISOString())}</Text>
-                </View>
-              </View>
-              <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} />
-            </Pressable>
+              ) : null}
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>· {ago(new Date(run.modifiedAt).toISOString())}</Text>
+            </RunRow>
           ))}
+        </GroupCard>
+      ))}
+      {archived.length > 0 ? (
+        <View style={{ gap: 4, marginTop: 8 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }}>Archived</Text>
+          <Muted theme={theme}>Finished runs, kept in .git/{ARCHIVE_DIR}/ of each repository after their worktree is gone.</Muted>
         </View>
+      ) : null}
+      {archived.map((group) => (
+        <GroupCard key={group.repository} theme={theme} title={group.projectName} subtitle={group.repository.replace(/\/\.git$/, "")}>
+          {group.runs.map((run, index) => (
+            <RunRow
+              key={run.name}
+              theme={theme}
+              title={run.title}
+              first={index === 0}
+              onPress={() => onOpen({ workspaceId: group.workspaceId, directory: group.directory, run: run.name, title: run.title, archived: "1" })}
+            >
+              {run.valid && run.status ? (
+                <Chip theme={theme} label={STATUS_LABEL[run.status]} color={statusColor(theme, run.status)} />
+              ) : (
+                <Chip theme={theme} label="Invalid run file" color={theme.colors.statusDanger} />
+              )}
+              {run.branch ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{run.branch}</Text> : null}
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>· {ago(new Date(run.archivedAt).toISOString())}</Text>
+            </RunRow>
+          ))}
+        </GroupCard>
       ))}
     </ScrollView>
+  );
+}
+
+function GroupCard({
+  theme,
+  title,
+  subtitle,
+  action,
+  children,
+}: {
+  theme: PluginScreenProps["theme"];
+  title: string;
+  subtitle: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10, gap: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+        {action}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+function RunRow({
+  theme,
+  title,
+  first,
+  onPress,
+  children,
+}: {
+  theme: PluginScreenProps["theme"];
+  title: string;
+  first: boolean;
+  onPress(): void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open run ${title}`}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.border,
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+          {title}
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>{children}</View>
+      </View>
+      <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} />
+    </Pressable>
   );
 }

@@ -98,7 +98,8 @@ The log lives in the plan, after Done when, so the panel shows it:
 When every criterion is `done` and a final run of all checks is green:
 
 1. Set `plan-status` to `done` and add a final log entry.
-2. Reply with a short report:
+2. Copy the plan to the archive again, as `paseo-plan` step 3 describes, so the archived copy has the ticked criteria and the log.
+3. Reply with a short report:
 
 ```
 Done: <plan title>
@@ -110,4 +111,4 @@ Follow-ups: <anything out of scope you noticed, or none>
 Changes are uncommitted and ready for review.
 ```
 
-Do not start a review yourself unless the user asks. If you stop before finishing, report the same way with each open criterion and what is in the way.
+Do not start a review yourself unless the user asks. If you stop before finishing, copy the plan to the archive too, and report the same way with each open criterion and what is in the way.

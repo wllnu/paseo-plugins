@@ -74,6 +74,7 @@ Read `references/plan-template.html` and `references/html-subset.md` before writ
 - Write to `.paseo/plans/<slug>.html` relative to the workspace root (your working directory). Create the directory if needed.
 - `<slug>` is kebab-case from the title, for example `notify-on-upload-finish.html`. One plan per request. Keep the same file across revisions.
 - Keep the file out of commits unless the user asks for it. If the repository does not ignore `.paseo/`, append `.paseo/` to `.git/info/exclude` (local only, not `.gitignore`).
+- After every write, copy the plan to the repository's archive, which outlives the worktree: `"$(git rev-parse --path-format=absolute --git-common-dir)/paseo/archive/plans/"`. Create the folder if needed. Use the first of `<slug>.html` and `<slug>-<YYYY-MM-DD>.html` that is missing there or has the same `<title>`, so a reused slug never overwrites an older plan. Skip this for a plan with a `plan-run` meta tag: the factory archives those with its run.
 
 **Two readers**
 

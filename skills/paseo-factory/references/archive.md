@@ -17,6 +17,8 @@ Each run gets one folder, `<date>-<run>`, where `<date>` is the `YYYY-MM-DD` par
   reviews/       # every review file the plans list
 ```
 
+Next to the run folders, `plans/` and `reviews/` hold the plans and reviews made outside a factory run. `paseo-plan`, `paseo-implement` and `paseo-review` copy them there. The factory panel lists the run folders under **Archived** in its sidebar screen.
+
 The archive is lost if the main checkout is deleted or the repository is cloned again.
 
 ## Archiving
@@ -59,10 +61,10 @@ At the start of a run, before the first interview round:
 
 ```bash
 ls "$root" 2>/dev/null
-grep -il -e '<word>' -e '<path>' "$root"/*/summary.json
+grep -il -e '<word>' -e '<path>' "$root"/*/summary.json "$root"/plans/*.html "$root"/reviews/*.json 2>/dev/null
 ```
 
-Search for the main nouns of the request and the paths it will likely touch (`files`). Read the summaries of the few most relevant runs, newest first. Open their plans or reviews only when a summary is not enough.
+Search for the main nouns of the request and the paths it will likely touch (`files`). Read the summaries of the few most relevant runs, newest first, and any standalone plan or review that matches. Open a run's plans or reviews only when its summary is not enough.
 
 Use them to:
 
@@ -70,4 +72,4 @@ Use them to:
 - Ask before going against an earlier `userDecisions` entry. Never overrule it silently.
 - Pick up `followUps` and `wontFix` items that belong to this request.
 
-Mention the runs you used in the first interview round, one line each. Do not give past runs to the plan critic or the reviewers.
+Mention the runs, plans and reviews you used in the first interview round, one line each. Do not give past runs to the plan critic or the reviewers.

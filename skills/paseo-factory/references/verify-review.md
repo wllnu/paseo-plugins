@@ -14,6 +14,7 @@ Scope:
 - base: {{plan base, full SHA}}
 - head: {{HEAD, full SHA}}
 - Write the review to .paseo/reviews/{{file name}} with "reviewer": "verify ({{provider/model}})".
+- Do not copy the review to the archive. That step of paseo-review does not apply here.
 
 Check:
 1. Every Done when criterion: run its check yourself (the command in its details, or the most direct test of its wording). Where a criterion has no automated check, write a throwaway check outside the repository (for example in $TMPDIR) and run it. A criterion that fails, or passes without the outcome actually being true, is blocking.

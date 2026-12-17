@@ -11,6 +11,7 @@ Scope:
 - base: {{plan base, full SHA}}
 - head: {{HEAD, full SHA}}
 - Write the review to .paseo/reviews/{{file name}} with "reviewer": "blind ({{provider/model}})".
+- Do not copy the review to the archive. That step of paseo-review does not apply here.
 
 Look for, in this priority order:
 1. Security: injection, missing auth or permission checks, secrets in code or logs, unsafe handling of input, paths, or URLs, new attack surface.

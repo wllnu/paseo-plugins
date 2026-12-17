@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listRuns, readRun } from "./runs.ts";
+import { listArchive, listRuns, readRun } from "./runs.ts";
 
 function equal(actual: unknown, expected: unknown, label: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -72,6 +72,32 @@ try {
   writeFileSync(path.join(dir, ".paseo/factory/bad-base.json"), JSON.stringify({ title: "B", stage: "build", base: "0".repeat(40) }));
   const badBase = await readRun({ directory: dir, name: "bad-base.json" });
   equal([badBase.commits.length, badBase.commitsError !== null], [0, true], "unknown base reports an error");
+
+  const head = git("rev-parse", "HEAD");
+  git("commit", "-q", "--allow-empty", "-m", "after archive");
+  const archived = path.join(dir, ".git/paseo/archive/2026-12-15-p");
+  mkdirSync(path.join(archived, "plans"), { recursive: true });
+  mkdirSync(path.join(archived, "reviews"), { recursive: true });
+  writeFileSync(path.join(archived, "run.json"), JSON.stringify({ title: "Thing", stage: "done", status: "done", base, plans: [{ file: "p.html", reviews: ["p-1-blind.json"] }] }));
+  writeFileSync(path.join(archived, "summary.json"), JSON.stringify({ run: "p", title: "Thing archived", status: "done", worktree: dir, head, archivedAt: "2026-12-15T12:00:00Z" }));
+  writeFileSync(path.join(archived, "plans/p.html"), '<title>Plan: Thing</title><ul class="checks"><li class="done">a</li></ul>');
+  writeFileSync(path.join(archived, "reviews/p-1-blind.json"), JSON.stringify({ title: "R", findings: [] }));
+  mkdirSync(path.join(dir, ".git/paseo/archive/plans"), { recursive: true });
+
+  const worktree = path.join(dir, "..", `${path.basename(dir)}-wt`);
+  git("worktree", "add", "-q", "--detach", worktree);
+  try {
+    const fromWorktree = await listArchive({ directory: worktree });
+    equal(fromWorktree.runs.map((run) => [run.name, run.run, run.title, run.status, run.worktree]), [["2026-12-15-p", "p", "Thing archived", "done", dir]], "archive seen from a worktree, standalone folders skipped");
+    equal(fromWorktree.repository, (await listArchive({ directory: dir })).repository, "worktree and main checkout share the archive");
+
+    const read = await readRun({ directory: worktree, name: "2026-12-15-p", archived: true });
+    equal(read.commits.map((commit) => commit.subject), ["feat: add a", "fix: tidy a"], "archived commits stop at the recorded head");
+    equal([read.uncommitted, read.plans[0]?.progress.done, read.reviews[0]?.exists], [null, 1, true], "archived plans and reviews come from the archive");
+  } finally {
+    git("worktree", "remove", "--force", worktree);
+  }
+  await rejects(readRun({ directory: dir, name: "../../../etc", archived: true }), "archive path escape");
 
   await rejects(readRun({ directory: "relative/path", name: "p.json" }), "relative directory");
   await rejects(readRun({ directory: dir, name: "../plans/p.html" }), "path escape");

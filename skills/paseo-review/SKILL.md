@@ -91,6 +91,7 @@ Read `references/review-format.md` and copy the shape of `references/example-rev
 - Each finding: a `title` of at most about 10 words; `symptom` in plain language, what a user or caller notices (required for blocking and should-fix, optional for nits); `detail` with the cause and the evidence in 1 to 4 sentences; `fix` with a concrete suggestion.
 - Validate before handing over: `node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' .paseo/reviews/<slug>.json`. The panel also lists schema problems at the top of the review.
 - Keep the file out of commits unless the user asks. If the repository does not ignore `.paseo/`, append `.paseo/` to `.git/info/exclude` (local only, not `.gitignore`).
+- Copy the file to the repository's archive, which outlives the worktree: `"$(git rev-parse --path-format=absolute --git-common-dir)/paseo/archive/reviews/"`. Create the folder if needed. Use the first of `<slug>.json` and `<slug>-<YYYY-MM-DD>.json` that is missing there or has the same `title`, so a reused slug never overwrites an older review.
 
 ## Step 6: Hand over
 
@@ -111,7 +112,8 @@ The user's selection arrives as a message starting with `[review-panel fix]`. It
 3. Fix the rest, blocking first, following the user's note. A finding's `My comment` overrides its `Fix`. Ask before a fix that needs a product decision; fix the others in the same turn.
 4. Run the relevant tests, typecheck, and lint.
 5. Set `resolution` on each listed finding in the review file: `{"status": "fixed", "note": "what changed, file:line", "at": "<ISO time>"}` or `{"status": "wont-fix", "note": "why"}`. Change nothing else in the file: no new ids, no removed findings. The panel shows the resolution next to the finding.
-6. Reply with one line per id (`B1 fixed: stop retrying on 4xx, retry.ts:44`) and the checks you ran.
+6. Copy the review file to the archive again, as step 5 describes.
+7. Reply with one line per id (`B1 fixed: stop retrying on 4xx, retry.ts:44`) and the checks you ran.
 
 Leave findings that were not in the message untouched.
 

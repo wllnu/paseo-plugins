@@ -400,19 +400,21 @@ export interface RunDetailProps {
   directory: string;
   runName: string;
   navigation: Navigation;
+  /** `runName` is a folder in the repository's factory archive. */
+  archived?: boolean;
 }
 
 /** Everything about one run. The caller provides the scroll container; mount it with `key={runName}`. */
-export function RunDetail({ theme, layout, directory, runName, navigation }: RunDetailProps) {
+export function RunDetail({ theme, layout, directory, runName, navigation, archived = false }: RunDetailProps) {
   const readRun = useRpc(readRunRpc);
   const [showFullLog, setShowFullLog] = useState(false);
   const mono = monoFont(layout.platform);
 
   // Polled rather than keyed on mtime: commits and plan progress change without the run file changing.
   const runQuery = useQuery({
-    queryKey: ["factory-panel", "run", directory, runName],
-    queryFn: () => readRun({ directory, name: runName }),
-    refetchInterval: POLL_MS,
+    queryKey: ["factory-panel", "run", directory, runName, archived],
+    queryFn: () => readRun({ directory, name: runName, archived }),
+    refetchInterval: archived ? false : POLL_MS,
   });
   const data = runQuery.data ?? null;
   const run = data?.run ?? null;

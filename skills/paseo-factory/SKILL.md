@@ -18,7 +18,7 @@ This skill drives three others. Read them when you reach their stage:
 - `paseo-review` for the review file format, which both reviewers write and you resolve
 - `paseo` for `create_agent`, `send_agent_prompt` and `list_profiles`
 
-Where this skill and those skills disagree, this one wins. In particular: you commit (paseo-implement says not to), you do not stop after writing the plan (paseo-plan says to), and you do not start reviews yourself.
+Where this skill and those skills disagree, this one wins. In particular: you commit (paseo-implement says not to), you do not stop after writing the plan (paseo-plan says to), you do not start reviews yourself, and you never copy plans or reviews to the archive's `plans/` or `reviews/` folders (the run's archive folder holds them).
 
 ## The run file
 

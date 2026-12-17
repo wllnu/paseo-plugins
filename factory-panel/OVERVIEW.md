@@ -12,11 +12,11 @@ The panel shows, for the selected run:
 - Every commit since the run started, plus a count of uncommitted changes.
 - The decisions the agent made itself and the ones you made, and the run's log.
 
-A **Factory** entry in the sidebar lists the runs in all your workspaces, grouped by workspace and newest first. Each row shows the run's status, its stage, and how many questions are waiting for you. Open a run to see the same view as the panel as a full screen, or jump to the panel in its workspace. Reorder or hide the entry under Settings → Sidebar. The Command Center item **Open factory runs** opens the list too.
+A **Factory** entry in the sidebar lists the runs in all your workspaces, grouped by workspace and newest first. Each row shows the run's status, its stage, and how many questions are waiting for you. Open a run to see the same view as the panel as a full screen, or jump to the panel in its workspace. Below the live runs, **Archived** lists finished runs for each repository, including runs whose worktree was removed. An archived run opens read-only, with its commits up to where the run ended. Reorder or hide the entry under Settings → Sidebar. The Command Center item **Open factory runs** opens the list too.
 
 ## How it works
 
-The agent writes `.paseo/factory/<run>.json` and keeps it current. The format is in `skills/paseo-factory/references/run-format.md`. The panel polls it every couple of seconds. It also reads each plan in `.paseo/plans/` for the criteria and revision, each review in `.paseo/reviews/` for the counts, the critique in `.paseo/factory/<run>.critique.md`, and runs `git log <run base>..HEAD` and `git status` on the daemon. Several runs in one workspace show as tabs, newest first. A run file with mistakes still shows. The panel lists the problems at the top and skips only the broken entries.
+The agent writes `.paseo/factory/<run>.json` and keeps it current. The format is in `skills/paseo-factory/references/run-format.md`. The panel polls it every couple of seconds. It also reads each plan in `.paseo/plans/` for the criteria and revision, each review in `.paseo/reviews/` for the counts, the critique in `.paseo/factory/<run>.critique.md`, and runs `git log <run base>..HEAD` and `git status` on the daemon. Several runs in one workspace show as tabs, newest first. Archived runs come from `.git/paseo/archive/` in the repository's main checkout, which the skill fills when a run ends (see `skills/paseo-factory/references/archive.md`). A run that is archived and still has its run file in a workspace shows only once, as a live run. A run file with mistakes still shows. The panel lists the problems at the top and skips only the broken entries.
 
 ## Setup
 
@@ -24,4 +24,4 @@ Pair it with the `paseo-factory` skill, which also needs `paseo-plan`, `paseo-im
 
 ## Limits
 
-The panel only shows a run. It does not start, stop, or steer it: talk to the main agent for that. Everything it shows comes from files the agent writes, so the stage is only as current as the agent's last update. Commits are listed from the run's base to the current `HEAD`, so commits you make yourself during a run show up too. The commit list stops at 200.
+The panel only shows a run. It does not start, stop, or steer it: talk to the main agent for that. Everything it shows comes from files the agent writes, so the stage is only as current as the agent's last update. Commits are listed from the run's base to the current `HEAD`, so commits you make yourself during a run show up too. The commit list stops at 200. An archived run's commits disappear once git deletes them, for example after the branch is deleted without merging and git collects garbage. The workspace panel shows live runs only. Archived runs are in the sidebar screen.
